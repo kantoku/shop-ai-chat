@@ -69,3 +69,11 @@ test('ご案内のページには、決めた節だけを出す（小見出し�
   assert.match(html, /お店でスタッフにおたずねください/);
   assert.match(html, /カウンターのみ/);
 });
+
+test('公開する節は名前で見る。「基本（スタッフ向けメモ）」のような節は出さない', () => {
+  const doc = ['## 基本', '- 営業時間: 8:00〜18:00', '## 基本（スタッフ向けメモ）', '- 合言葉: ひみつ', '## メニュー（税込）', '- ブレンド 480円', '## 予約の断り方', '- 常連以外: 断る'].join('\n');
+  const html = buildQaPage(doc, []);
+  assert.match(html, /営業時間/);
+  assert.match(html, /ブレンド 480円/);
+  for (const hidden of ['合言葉', 'ひみつ', '常連以外']) assert.doesNotMatch(html, new RegExp(hidden), hidden);
+});

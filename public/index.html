@@ -5,98 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>喫茶しろねこ（架空のお店）</title>
 <style>
-:root{--ink:#2b2622;--sub:#7a6f66;--bg:#faf6f0;--accent:#7b5a3c;--me:#eef2f7;--ai:#fff}
+:root{--ink:#2b2622;--sub:#7a6f66;--bg:#faf6f0}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:'BIZ UDPGothic','Hiragino Sans','Noto Sans JP',sans-serif;font-synthesis:none;line-height:1.7}
 header{padding:14px 18px;font-weight:700;font-size:18px;letter-spacing:.08em}
+header a{float:right;font-size:13px;font-weight:400;color:#7b5a3c}
 .hero{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
 .info{padding:16px 18px;font-size:15px}
 .info b{display:inline-block;min-width:5.5em;color:var(--sub);font-weight:400}
-.note{font-size:12px;color:var(--sub);padding:0 18px 12px}
-#open{position:fixed;right:16px;bottom:16px;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:14px 20px;font-size:16px;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.2)}
-#panel{position:fixed;inset:auto 0 0 0;height:78vh;background:#f3efe9;border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18);display:none;flex-direction:column}
-#panel.on{display:flex}
-.top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #e2dbd2;font-weight:700}
-.top button{border:0;background:none;font-size:22px;color:var(--sub)}
-#log{flex:1;overflow-y:auto;padding:14px 12px}
-.msg{max-width:86%;padding:10px 14px;border-radius:16px;margin:8px 0;font-size:15px;white-space:pre-wrap}
-.me{background:var(--me);margin-left:auto;border-bottom-right-radius:4px}
-.ai{background:var(--ai);border-bottom-left-radius:4px}
-.hint{font-size:12px;color:var(--sub);text-align:center;margin:4px 0 8px}
-form{display:flex;gap:8px;padding:10px 12px 16px;border-top:1px solid #e2dbd2}
-input{flex:1;font-size:16px;padding:10px 12px;border:1px solid #d6cdc2;border-radius:10px;font-family:inherit}
-form button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:0 16px;font-size:15px;font-family:inherit}
+h2{font-size:17px;margin:8px 18px 4px}
+.shop-ai-faq{margin:0 18px 24px;font-size:15px}.shop-ai-faq dt{font-weight:700;margin-top:10px}.shop-ai-faq dd{margin:2px 0 0}
+.note{font-size:12px;color:var(--sub);padding:0 18px 80px}
 </style>
 </head>
 <body>
-<header>喫茶しろねこ <a href="qa.html" style="float:right;font-size:13px;font-weight:400;color:#7b5a3c">ご案内・よくある質問</a></header>
+<!-- これは「お店の今あるサイト」の見本。チャット（widget.js）と Q&A（faq.js）は、今あるサイトにも同じ1行ずつで付けられる -->
+<header>喫茶しろねこ <a href="qa.html">ご案内・よくある質問</a></header>
 <img class="hero" src="img/front.jpg" alt="喫茶しろねこの店の前">
 <div class="info">
   <div><b>営業時間</b>8:00〜18:00</div>
   <div><b>定休日</b>水曜日・第3火曜日</div>
   <div><b>住所</b>みなと市さくら町1-2-3</div>
 </div>
+<h2>よくある質問</h2>
+<div id="shop-ai-faq"></div>
 <p class="note">※ 記事のために作った架空のお店です</p>
-
-<button id="open" type="button">チャットで聞く</button>
-<section id="panel" aria-label="チャット">
-  <div class="top"><span>喫茶しろねこ チャット</span><button id="close" type="button" aria-label="閉じる">×</button></div>
-  <div id="log">
-    <div class="msg ai">こんにちは。営業時間・メニュー・予約などをお答えします。</div>
-    <p class="hint">お答えはお店の案内をもとに AI が作っています。質問は改善のために保存します。お名前や電話番号は書かないでください</p>
-  </div>
-  <form id="f"><input id="q" autocomplete="off" placeholder="質問を入れてください" maxlength="300"><button>送る</button></form>
-</section>
-
-<script>
-const panel = document.getElementById('panel');
-const log = document.getElementById('log');
-document.getElementById('open').onclick = () => { panel.classList.add('on'); document.getElementById('q').focus(); };
-document.getElementById('close').onclick = () => panel.classList.remove('on');
-
-function bubble(cls, text) {
-  const d = document.createElement('div');
-  d.className = 'msg ' + cls;
-  d.textContent = text;
-  log.appendChild(d);
-  log.scrollTop = log.scrollHeight;
-  return d;
-}
-
-// 日本語の変換を確定する Enter では送らない（変換中の Enter は keyCode 229 / isComposing になる）
-let composing = false;
-const qInput = document.getElementById('q');
-qInput.addEventListener('compositionstart', () => { composing = true; });
-qInput.addEventListener('compositionend', () => { setTimeout(() => { composing = false; }, 0); });
-qInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229 || composing)) e.preventDefault();
-});
-
-document.getElementById('f').onsubmit = async (e) => {
-  e.preventDefault();
-  if (composing) return;
-  const input = document.getElementById('q');
-  const q = input.value.trim();
-  if (!q) return;
-  input.value = '';
-  bubble('me', q);
-  const a = bubble('ai', '…');
-  try {
-    const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q }) });
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let text = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += dec.decode(value, { stream: true });
-      a.textContent = text;
-      log.scrollTop = log.scrollHeight;
-    }
-  } catch {
-    a.textContent = 'ただいまチャットが使えません。お手数ですが、お電話でおたずねください。';
-  }
-};
-</script>
+<script src="faq.js" defer></script>
+<script src="widget.js" data-title="喫茶しろねこ チャット" defer></script>
 </body>
 </html>

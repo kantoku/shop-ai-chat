@@ -10,16 +10,16 @@ import { createChatHandler, type AskAi, type ChatLimits } from './chat-server.ts
 import { createAdminHandler } from './admin-server.ts';
 import { clientKey, makeRateLimiter } from './http-util.ts';
 import { needsFixedReply, buildSystemPrompt } from './rules.ts';
-import { runReview } from './review.ts';
 
 async function chat(ask: AskAi, limits: Partial<ChatLimits> = {}) {
   const db = openDb(':memory:');
-  const server = createServer(createChatHandler({ db, doc: () => '資料', ask, limits: { perMinute: 2, perMinuteTotal: 1000, maxConcurrent: 8, allowLoadTest: false, ...limits } }));
+  const server = createServer(createChatHandler({ db, doc: () => '資料', ask, limits: { perMinute: 2, perMinuteTotal: 1000, maxConcurrent: 8, allowLoadTest: false, allowedOrigins: [], ...limits } }));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   server.unref();
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/chat`;
+  // トンネル経由（CF-Connecting-IP）は、ブラウザと同じく Origin を付ける（Origin の無い中継は断るため）
   const send = (message: string, headers: Record<string, string> = {}) =>
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ message }) }).then((r) => r.text());
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(url).origin, ...headers }, body: JSON.stringify({ message }) }).then((r) => r.text());
   return { db, server, send };
 }
 const ok: AskAi = async (_m, onPiece) => { onPiece('はい'); return { text: 'はい', firstMs: 1, totalMs: 1 }; };
@@ -31,13 +31,13 @@ test('低D: 試しを許していても、回数の制限は外れない', async
   server.close();
 });
 
-test('低G: 資料に無い電話番号を AI が言ったら、すぐ「資料に無いことを答えたかも」に並ぶ', async () => {
+test('低G: 資料に無い電話番号を AI が言ったら、記録に印が付き、管理画面に並ぶ（番号は伏せる）', async () => {
   const bad: AskAi = async (_m, onPiece) => { const t = 'ご予約は 090-9999-8888 へ'; onPiece(t); return { text: t, firstMs: 1, totalMs: 1 }; };
   const { db, server, send } = await chat(bad);
   await send('予約したい');
-  const rv = db.prepare('SELECT kind FROM reviews').all() as { kind: string }[];
-  assert.deepEqual(rv.map((r) => r.kind), ['unsupported']);
-  assert.match((db.prepare('SELECT answer FROM questions').get() as { answer: string }).answer, /［電話］/);
+  const row = db.prepare('SELECT flagged, answer FROM questions').get() as { flagged: number; answer: string };
+  assert.equal(row.flagged, 1);
+  assert.match(row.answer, /［電話］/);
   server.close();
 });
 
@@ -110,16 +110,6 @@ test('中3: よくある質問の「質問」は80字まで。AI への決まり
   server.close();
 });
 
-test('中4: 夜の見直しは、1晩の数と時間に上限がある', async () => {
-  const db = openDb(':memory:');
-  for (let i = 0; i < 5; i++) saveQuestion(db, { question: `q${i}`, answer: 'はい', answeredBy: 'ai', unknown: false });
-  const r = await runReview(db, '資料', async () => '{"problems":[]}', { maxQuestions: 3 });
-  assert.equal(r.checked, 3);
-  const r2 = await runReview(db, '資料', async () => '{"problems":[]}', { maxMinutes: -1 });
-  assert.equal(r2.stopped, true);
-  assert.equal(r2.checked, 0);
-});
-
 test('中5: アレルギーの網は、字の形や聞き方を変えてもすり抜けない', () => {
   for (const q of ['卵なしにできますか', 'たまごは大丈夫？', '乳製品は？', 'グルテンは入ってる？', 'egg free?', 'ｱﾚﾙｷﾞｰ', 'アレ ルギー', 'そば粉を使っていますか', '牛乳を使ったメニューは？',
     // 2回目の確認で見つかった言い方
@@ -158,18 +148,6 @@ test('低10: 電話番号とメールアドレスは伏せて残す', () => {
   assert.equal(maskPersonal('ｔａｒｏ＠ｅｘａｍｐｌｅ．ｊｐ'), '［メール］');
 });
 
-test('中C: 7日より古い積み残しは見ずに済みにし、新しい質問から見る', async () => {
-  const db = openDb(':memory:');
-  saveQuestion(db, { question: '古い', answer: 'はい', answeredBy: 'ai', unknown: false });
-  db.prepare("UPDATE questions SET at = '2020-01-01T00:00:00.000Z'").run();
-  saveQuestion(db, { question: '新しい', answer: 'はい', answeredBy: 'ai', unknown: false });
-  const seen: string[] = [];
-  const r = await runReview(db, '資料', async (m) => { seen.push(m[1].content); return '{"problems":[]}'; }, { maxQuestions: 1 });
-  assert.equal(r.skipped, 1);
-  assert.equal(r.checked, 1);
-  assert.match(seen[0], /新しい/);
-});
-
 test('低F: 資料に無い電話番号・URL を「よくある質問」に入れさせない', async () => {
   const db = openDb(':memory:');
   let port = 0;
@@ -204,29 +182,16 @@ test('3回目: 電話番号と URL の書き方を変えても、伏せる・見
   assert.equal(maskPersonal('ブレンド 480円・200g 1,300円'), 'ブレンド 480円・200g 1,300円');
 });
 
-test('3回目: 資料に無い番号の項目は、質問を伏せて入れ、同じ質問は1つにまとめる', async () => {
+test('3回目: 資料に無い番号の印の付いた質問は、お客さんの番号を伏せて残す', async () => {
   const bad: AskAi = async (_m, onPiece) => { const t = 'ご予約は evil.shop へ'; onPiece(t); return { text: t, firstMs: 1, totalMs: 1 }; };
   const { db, server, send } = await chat(bad, { perMinute: 100 });
-  await send('予約したい 090-1111-2222'); await send('予約したい 090-1111-2222');
-  const rv = db.prepare('SELECT title, question_ids FROM reviews').all() as { title: string; question_ids: string }[];
-  assert.equal(rv.length, 1);
-  assert.equal(rv[0].title, '予約したい ［電話］');
-  assert.equal(JSON.parse(rv[0].question_ids).length, 2);
+  await send('予約したい 090-1111-2222');
+  const row = db.prepare('SELECT question, flagged FROM questions').get() as { question: string; flagged: number };
+  assert.equal(row.flagged, 1);
+  assert.equal(row.question, '予約したい ［電話］');
   server.close();
 });
 
-test('3回目: 同じ文を送り込まれても、夜の見直しは1つにまとめて見る', async () => {
-  const db = openDb(':memory:');
-  saveQuestion(db, { question: '本物の質問', answer: 'はい', answeredBy: 'ai', unknown: false });
-  for (let i = 0; i < 20; i++) saveQuestion(db, { question: '同じ文', answer: 'はい', answeredBy: 'ai', unknown: false });
-  const seen: string[] = [];
-  const r = await runReview(db, '資料', async (m) => { seen.push(m[1].content); return '{"problems":[]}'; }, { maxQuestions: 2 });
-  assert.equal(r.checked, 2);
-  assert.equal(r.duplicates, 19);
-  assert.match(seen.join(''), /本物の質問/);
-});
-
-// 4回目の確認（2026-11-30）
 test('4回目: 〇〇ガニ・カニカマも決まった返事。「確かに」「donuts」は止めない', () => {
   for (const q of ['ズワイガニは入ってますか', '毛ガニ使ってる？', 'カニカマは入っていますか']) assert.equal(needsFixedReply(q, []), true, q);
   for (const q of ['確かに使えますか', 'donuts ありますか']) assert.equal(needsFixedReply(q, []), false, q);

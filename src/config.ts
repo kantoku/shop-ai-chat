@@ -28,9 +28,11 @@ export const CONFIG = {
   keepDays: Number(process.env.KEEP_DAYS ?? 90),
   /** よくある質問の「質問」の長さの上限（お客さんの長い文がそのまま入らないように） */
   maxFaqQuestionChars: 80,
-  /** ご案内のページに出す資料の見出し（`## ` の名前の頭）。ここに無い節・小見出し（###）の下・コードの囲みの中は出さない */
+  /** ご案内のページに出す資料の見出し（`## ` の名前。かっこ書きは外して比べる）。ここに無い節・小見出し（###）の下・コードの囲みの中は出さない */
   publicSections: ['基本', 'メニュー', '予約', '支払い', 'その他'],
-  /** 夜の見直しで1晩に見る質問の数と、打ち切る時間（分） */
-  reviewMaxQuestions: 300,
-  reviewMaxMinutes: 60,
+  /** トンネルで外から使うときのホスト名（例: chat.example.jp）。カンマ区切り。決めたら、それと 127.0.0.1・localhost 以外の Host は断る（DNS rebinding よけ） */
+  publicHosts: (process.env.PUBLIC_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
+  /** チャットの API（/api/chat）を呼んでよい、お店の今あるサイト（例: https://www.example.jp）。カンマ区切り。
+   *  ここに無いサイトのページからは、お客さんのブラウザがチャットを呼べない（よそのサイトに勝手に付けさせない） */
+  allowedOrigins: (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean),
 } as const;

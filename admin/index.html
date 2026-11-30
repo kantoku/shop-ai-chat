@@ -33,13 +33,14 @@ details summary{cursor:pointer}
 <body>
 <main>
   <h1>チャットの管理画面</h1>
-  <p class="lead"><b>お客さんの文と「AI の下書き」に書いてある電話番号・URL は写さないでください。</b>（いたずらで書かれていることがあります）<br>お客さんのチャットで答えられなかった質問です。答えを書いて「資料に足す」を押すと、次の質問からチャットがその答えを使います。この画面はこのパソコンの中だけで開けます。</p>
-
-  <h2>夜の見直しで見つかったこと</h2>
-  <div id="reviews"></div>
+  <p class="lead"><b>お客さんの文と、チャットの答えに書いてある電話番号・URL は写さないでください。</b>（いたずらで書かれていることがあります）<br>チャットで答えられなかった質問です。答えを書いて「資料に足す」を押すと、チャットにも、ご案内と Q&amp;A のページにも、お店のサイトの Q&amp;A にも、すぐ出ます。この画面はこのパソコンの中だけで開けます。</p>
 
   <h2>答えられなかった質問</h2>
   <div id="unknown"></div>
+
+  <h2>資料に無い電話番号・URL を答えた返事</h2>
+  <p class="lead">チャットが資料に無い番号や URL を言った返事です。正しい答えがあれば「よくある質問」に足し、無ければ「見た」にしてください。</p>
+  <div id="flagged"></div>
 
   <h2>ご案内と Q&amp;A のページ</h2>
   <p class="lead">お店の資料と、下の「足したよくある質問」から、ホームページ用のページを自動で作ります。答えを足すと、すぐページにも出ます。</p>
@@ -71,7 +72,7 @@ async function post(path, body) {
 }
 
 // 1つの質問（またはまとまり）に答える部品
-function answerBox({ questionIds, reviewId }) {
+function answerBox({ questionIds }) {
   // 質問の欄は空で始める（お客さんの文をそのまま「よくある質問」に入れない。中に指示が書かれていることがある）
   const qInput = el('input', { placeholder: '短い質問の形で（例: 駅から何分ですか）', maxlength: String(maxQ), 'aria-label': 'よくある質問として残す質問' });
   const aInput = el('textarea', { placeholder: 'お客さんへの答え（例: 駅から歩いて8分です。）', 'aria-label': '答え' });
@@ -81,13 +82,13 @@ function answerBox({ questionIds, reviewId }) {
     el('div', { class: 'meta' }, 'よくある質問として残す質問'), qInput,
     el('div', { class: 'meta' }, '答え'), aInput,
     el('div', { class: 'row' },
-      el('button', { class: 'main', onclick: () => run(() => post('/api/admin/faq', { question: qInput.value, answer: aInput.value, questionIds, reviewId }), '資料に足しました') }, '資料に足す'),
-      el('button', { onclick: () => run(() => post('/api/admin/dismiss', { questionIds, reviewId }), '見たことにしました') }, '見た（足さない）'),
+      el('button', { class: 'main', onclick: () => run(() => post('/api/admin/faq', { question: qInput.value, answer: aInput.value, questionIds }), '資料に足しました') }, '資料に足す'),
+      el('button', { onclick: () => run(() => post('/api/admin/dismiss', { questionIds }), '見たことにしました') }, '見た（足さない）'),
     ),
     el('details', { style: 'margin-top:10px' },
       el('summary', { class: 'meta' }, 'チャットでは答えさせたくない質問なら'), word,
       el('div', { class: 'row' },
-        el('button', { onclick: () => run(() => post('/api/admin/block', { word: word.value, questionIds, reviewId }), '答えない言葉に足しました') }, '答えない言葉に足す'),
+        el('button', { onclick: () => run(() => post('/api/admin/block', { word: word.value, questionIds }), '答えない言葉に足しました') }, '答えない言葉に足す'),
       )),
   );
 }
@@ -106,18 +107,6 @@ async function load() {
     } catch (e) { toast(e.message); }
   };
   $('qaLink').href = `http://127.0.0.1:${d.chatPort}/qa.html`;
-  const rv = $('reviews'); rv.replaceChildren();
-  if (d.droppedFlags) rv.append(el('p', { class: 'tag warn' }, `「資料に無い番号を言ったかも」が多すぎて、${d.droppedFlags}件は並べていません（いたずらの可能性）`));
-  if (!d.reviews.length) rv.append(el('p', { class: 'empty' }, 'まだありません（毎晩の見直しのあとに出ます）'));
-  for (const x of d.reviews) {
-    const ids = JSON.parse(x.question_ids);
-    rv.append(el('div', { class: 'card' },
-      el('span', { class: x.kind === 'unsupported' ? 'tag warn' : 'tag' }, x.kind === 'unsupported' ? '資料に無いことを答えたかも' : 'まとめた質問'),
-      el('div', { class: 'meta' }, x.questions.length > 1 ? `お客さんの質問（${x.questions.length}件をまとめた）` : 'お客さんの質問'),
-      el('ul', { class: 'orig' }, ...x.questions.map((q) => el('li', {}, q))),
-      el('div', { class: 'ai' }, x.detail),
-      answerBox({ questionIds: ids, reviewId: x.id })));
-  }
   const un = $('unknown'); un.replaceChildren();
   if (!d.unknown.length) un.append(el('p', { class: 'empty' }, 'ありません'));
   for (const g of d.unknown) {
@@ -127,6 +116,17 @@ async function load() {
       el('div', { class: 'meta' }, `${g.count}回 ・ 最後 ${new Date(g.lastAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`),
       el('div', { class: 'ai' }, 'チャットの答え: ' + g.answers[0]),
       answerBox({ questionIds: g.ids })));
+  }
+  const fl = $('flagged'); fl.replaceChildren();
+  if (!d.flagged.length) fl.append(el('p', { class: 'empty' }, 'ありません'));
+  if (d.flaggedTotal > d.flagged.length) fl.append(el('p', { class: 'tag warn' }, `全部で${d.flaggedTotal}件あります。新しい${d.flagged.length}件だけ並べています（いたずらの可能性）`));
+  for (const x of d.flagged) {
+    fl.append(el('div', { class: 'card' },
+      el('span', { class: 'tag warn' }, '資料に無い番号・URL'),
+      el('div', { class: 'meta' }, 'お客さんの質問'),
+      el('div', { class: 'q' }, x.question),
+      el('div', { class: 'ai' }, 'チャットの答え: ' + x.answer),
+      answerBox({ questionIds: [x.id] })));
   }
   const fq = $('faq'); fq.replaceChildren();
   if (!d.faq.length) fq.append(el('li', { class: 'empty' }, 'まだありません'));

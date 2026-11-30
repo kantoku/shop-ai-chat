@@ -7,7 +7,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 /** 資料の「## 見出し」と「- 項目: 内容」を、ご案内の節に分ける。
  *  出すのは CONFIG.publicSections の見出しの節だけ。小見出し（###）の下とコードの囲み（```）の中は出さない
- *  （資料は AI への指示書でもあるので、お店の人が AI にだけ伝えたいことを足しても公開しないように） */
+ *  ⚠️ ページに出ない節も、チャットの AI には渡る。聞き出されれば出るので、秘密（仕入れ先・スタッフの名前など）は資料に書かない */
 export function parseDoc(doc: string, publicSections: readonly string[] = CONFIG.publicSections): { title: string; items: { label: string; text: string }[] }[] {
   const sections: { title: string; items: { label: string; text: string }[] }[] = [];
   let open = false; // いまの行を出してよいか
@@ -19,7 +19,10 @@ export function parseDoc(doc: string, publicSections: readonly string[] = CONFIG
     if (/^###/.test(line)) { open = false; continue; }
     const h = line.match(/^##\s+(.+)$/);
     if (h) {
-      open = publicSections.some((p) => h[1].startsWith(p));
+      // かっこ書き（「メニュー（税込）」の「（税込）」）だけを外して、名前が同じときだけ出す（「基本（スタッフ向けメモ）」は出さない…とならないよう、かっこの中に「向け」「内部」「メモ」があれば出さない）
+      const bare = h[1].replace(/[（(][^）)]*[）)]/g, '').trim();
+      const note = /向け|内部|メモ|社外秘|非公開/.test(h[1]);
+      open = !note && publicSections.includes(bare);
       if (open) sections.push({ title: h[1], items: [] });
       continue;
     }
