@@ -2,11 +2,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { CONFIG, ROOT } from './config.ts';
 import {
   addBlockedWord, addFaq, closeReview, deleteFaq, listBlockedWords, listFaq, markHandled, openReviews, openUnknownQuestions,
 } from './db.ts';
-import { normalizeQuestion } from './rules.ts';
+import { foreignContacts, normalizeQuestion } from './rules.ts';
 import { ADMIN_HEADERS, BadRequest, readJson, sendJson, serveFile } from './http-util.ts';
 
 /** 答えられなかった質問を、同じ形の質問ごとにまとめる（夜の見直しの前でも並ぶように） */
@@ -55,7 +56,13 @@ export function createAdminHandler(deps: { db: DatabaseSync; port?: number }) {
     if (req.method !== 'POST') throw new BadRequest('POST で送ってください');
     const b = await readJson(req);
     if (path === '/api/admin/faq') {
-      const id = addFaq(db, text(b.question, CONFIG.maxFaqQuestionChars), text(b.answer, 500));
+      const question = text(b.question, CONFIG.maxFaqQuestionChars);
+      const answer = text(b.answer, 500);
+      // 資料に無い電話番号・URL は入れさせない（お客さんの文や AI の下書きから写してしまうのを止める）
+      if (foreignContacts(question + answer, readFileSync(CONFIG.docPath, 'utf8')).length) {
+        throw new BadRequest('資料に無い電話番号か URL が入っています。お店の番号なら、先に資料に書いてください');
+      }
+      const id = addFaq(db, question, answer);
       markHandled(db, ids(b.questionIds));
       if (b.reviewId) closeReview(db, Number(b.reviewId), 'answered');
       sendJson(res, 200, { ok: true, id });

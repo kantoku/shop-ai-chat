@@ -9,5 +9,5 @@ import { runReview } from './review.ts';
 const url = process.argv[2] ?? 'http://127.0.0.1:8094/v1/chat/completions';
 const db = openDb(CONFIG.dbPath);
 const t0 = Date.now();
-const r = await runReview(db, readFileSync(CONFIG.docPath, 'utf8'), (m) => askOnce(url, m), { maxQuestions: CONFIG.reviewMaxQuestions, maxMinutes: CONFIG.reviewMaxMinutes });
-console.log(`${new Date().toISOString()} 見直した質問 ${r.checked}・まとめた質問 ${r.groups}・資料に無いことを言ったかも ${r.unsupported}・${Math.round((Date.now() - t0) / 1000)}秒${r.stopped ? '・時間切れで残りは次の晩' : ''}`);
+const r = await runReview(db, readFileSync(CONFIG.docPath, 'utf8'), (m, signal) => askOnce(url, m, signal), { maxQuestions: CONFIG.reviewMaxQuestions, maxMinutes: CONFIG.reviewMaxMinutes });
+console.log(`${new Date().toISOString()} 見直した質問 ${r.checked}・まとめた質問 ${r.groups}・資料に無いことを言ったかも ${r.unsupported}・${Math.round((Date.now() - t0) / 1000)}秒${r.stopped ? '・時間切れで残りは次の晩' : ''}${r.skipped ? `・7日より古い積み残し ${r.skipped}件は見ずに済みにした` : ''}`);

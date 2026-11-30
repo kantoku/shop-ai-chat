@@ -74,7 +74,7 @@ export function makeRateLimiter(perMinute: number) {
   };
 }
 
-/** お客さんを見分けるキー。Cloudflare 経由なら CF-Connecting-IP。IPv6 は /64 でまとめる（アドレスを変えながら来られても同じ人として数える） */
+/** お客さんを見分けるキー。Cloudflare 経由なら CF-Connecting-IP。IPv6 は /56 でまとめる（家庭の回線は /56 で配られることが多く、/64 を変えながら来られても同じ人として数える） */
 export function clientKey(req: IncomingMessage): string {
   const cf = req.headers['cf-connecting-ip'];
   const ip = (Array.isArray(cf) ? cf[0] : cf) ?? req.socket.remoteAddress ?? 'unknown';
@@ -84,7 +84,8 @@ export function clientKey(req: IncomingMessage): string {
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];
   const groups = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
-  return groups.slice(0, 4).join(':') + '::/64';
+  const fourth = (groups[3] || '0').padStart(4, '0').slice(0, 2);
+  return `${groups.slice(0, 3).join(':')}:${fourth}00::/56`;
 }
 
 /** トンネル（Cloudflare）を通って来た質問か */

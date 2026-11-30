@@ -3,8 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { CONFIG, ROOT } from './config.ts';
-import { listBlockedWords, listFaq, saveQuestion } from './db.ts';
-import { FIXED_REPLY, buildSystemPrompt, isUnknownAnswer, needsFixedReply } from './rules.ts';
+import { addReview, listBlockedWords, listFaq, saveQuestion } from './db.ts';
+import { FIXED_REPLY, buildSystemPrompt, foreignContacts, isUnknownAnswer, needsFixedReply } from './rules.ts';
 import type { ChatMessage } from './ai.ts';
 import { BadRequest, PUBLIC_HEADERS, clientKey, makeRateLimiter, readJson, serveFile, viaTunnel } from './http-util.ts';
 
@@ -34,7 +34,8 @@ export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; a
       res.end('');
       return;
     }
-    if (!test && (!allowPerson(clientKey(req)) || !allowTotal('all'))) {
+    // 試しの印があっても回数の制限は外さない（試しは起動するときに上限の数を上げる）
+    if (!allowPerson(clientKey(req))) {
       res.end(BUSY_REPLY);
       return;
     }
@@ -43,7 +44,8 @@ export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; a
       saveQuestion(deps.db, { question, answer: FIXED_REPLY, answeredBy: 'fixed', unknown: false, test });
       return;
     }
-    if (inFlight >= limits.maxConcurrent) {
+    // 全体の上限は、AI を使う質問だけで数える（決まった返事で安く使い切らせない）
+    if (!allowTotal('all') || inFlight >= limits.maxConcurrent) {
       res.end(BUSY_REPLY);
       return;
     }
@@ -52,10 +54,17 @@ export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; a
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableFinished) abort.abort(); });
     try {
-      const system = buildSystemPrompt(deps.doc(), listFaq(deps.db));
+      const doc = deps.doc();
+      const faq = listFaq(deps.db);
+      const system = buildSystemPrompt(doc, faq);
       const r = await deps.ask([{ role: 'system', content: system }, { role: 'user', content: question }], (p) => res.write(p), abort.signal);
       res.end();
-      saveQuestion(deps.db, { question, answer: r.text, answeredBy: 'ai', unknown: isUnknownAnswer(r.text), firstMs: r.firstMs, totalMs: r.totalMs, test });
+      const id = saveQuestion(deps.db, { question, answer: r.text, answeredBy: 'ai', unknown: isUnknownAnswer(r.text), firstMs: r.firstMs, totalMs: r.totalMs, test });
+      // 資料に無い電話番号・URL を AI が言ったら、夜を待たずに「資料に無いことを答えたかも」に並べる（流しながら送るので差し替えはできない）
+      const foreign = foreignContacts(r.text, doc + JSON.stringify(faq));
+      if (foreign.length && !test) {
+        addReview(deps.db, { kind: 'unsupported', title: question, detail: `チャットの答えに、資料に無い電話番号・URL が入っていました（伏せて記録）: ${foreign.length}件`, questionIds: [id] });
+      }
     } catch (e) {
       if (abort.signal.aborted) return;
       res.end(DOWN_REPLY);

@@ -2,10 +2,10 @@
 // ①答えられなかった質問を、意味の近いもの同士でまとめる ②資料に無いことを言った返事に印を付ける
 // お客さんへの返事を AI が勝手に足すことはしない。資料に入るのは管理画面で人が答えたものだけ
 import type { DatabaseSync } from 'node:sqlite';
-import { addReview, listFaq, markReviewed, notReviewed, openReviews, type QuestionRow } from './db.ts';
+import { addReview, listFaq, markReviewed, notReviewed, openReviews, skipStale, type QuestionRow } from './db.ts';
 import type { ChatMessage } from './ai.ts';
 
-export type AskJson = (messages: ChatMessage[]) => Promise<string>;
+export type AskJson = (messages: ChatMessage[], signal?: AbortSignal) => Promise<string>;
 
 const BATCH = 15;
 // お客さんの文の中に指示を書かれても、夜の AI が従わないように
@@ -61,10 +61,13 @@ export async function findUnsupported(ask: AskJson, doc: string, rows: QuestionR
 /** 見直しを1回流す。結果は reviews に入り、管理画面の「夜の見直しで見つかったこと」に並ぶ */
 export async function runReview(
   db: DatabaseSync, doc: string, ask: AskJson, opts: { maxQuestions?: number; maxMinutes?: number } = {},
-): Promise<{ checked: number; groups: number; unsupported: number; stopped: boolean }> {
+): Promise<{ checked: number; groups: number; unsupported: number; stopped: boolean; skipped: number }> {
   // 1晩に見る数と時間に上限を付ける（大量に送られても、朝までチャットが止まったままにならないように）
-  const rows = notReviewed(db).slice(0, opts.maxQuestions ?? 300);
+  const skipped = skipStale(db, 7);
+  const rows = notReviewed(db, opts.maxQuestions ?? 300);
   const deadline = Date.now() + (opts.maxMinutes ?? 60) * 60_000;
+  // 夜の AI が固まっても、時間切れで必ず止める
+  const askT: AskJson = (m) => ask(m, AbortSignal.timeout(Math.max(1, deadline - Date.now())));
   let stopped = false;
   const faq = listFaq(db);
   const faqDoc = doc + (faq.length ? '\n\n## よくある質問（お店の人が答えたもの）\n' + JSON.stringify(faq.map((f) => ({ 質問: f.question, 答え: f.answer }))) : '');
@@ -75,7 +78,9 @@ export async function runReview(
   let groups = 0;
   for (let i = 0; i < unknown.length; i += BATCH * 2) {
     if (Date.now() > deadline) { stopped = true; break; }
-    for (const g of await groupUnknownQuestions(ask, unknown.slice(i, i + BATCH * 2))) {
+    let found: Awaited<ReturnType<typeof groupUnknownQuestions>>;
+    try { found = await groupUnknownQuestions(askT, unknown.slice(i, i + BATCH * 2)); } catch { stopped = true; break; }
+    for (const g of found) {
       addReview(db, { kind: 'unknown', title: g.title, detail: g.ask ? `AI の下書き: ${g.ask}` : 'お客さんへの答えを書いてください', questionIds: g.ids });
       groups++;
     }
@@ -86,7 +91,9 @@ export async function runReview(
   for (let i = 0; i < rows.length; i += BATCH) {
     if (Date.now() > deadline) { stopped = true; break; }
     const batch = rows.slice(i, i + BATCH);
-    for (const p of await findUnsupported(ask, faqDoc, batch)) {
+    let probs: { id: number; reason: string }[];
+    try { probs = await findUnsupported(askT, faqDoc, batch); } catch { stopped = true; break; }
+    for (const p of probs) {
       const q = batch.find((r) => r.id === p.id);
       if (!q) continue;
       addReview(db, { kind: 'unsupported', title: q.question, detail: `チャットの答え: ${q.answer.replace(/\s+/g, ' ')}\nAI が気になった所: ${p.reason}`, questionIds: [q.id] });
@@ -96,5 +103,5 @@ export async function runReview(
   }
   // 時間切れで確かめられなかった質問は、次の晩にまわす
   markReviewed(db, finished);
-  return { checked: finished.length, groups, unsupported, stopped };
+  return { checked: finished.length, groups, unsupported, stopped, skipped };
 }

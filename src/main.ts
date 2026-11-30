@@ -9,6 +9,7 @@ import { createChatHandler } from './chat-server.ts';
 import { createAdminHandler } from './admin-server.ts';
 
 const db = openDb(CONFIG.dbPath);
+if (CONFIG.allowLoadTest) console.warn('⚠ ALLOW_LOAD_TEST=1: 試しの印（X-Load-Test）を受けます。お店で使うときは付けないでください');
 // 古い記録は残さない（起動するたびと、毎日1回）
 purgeOld(db, CONFIG.keepDays);
 setInterval(() => purgeOld(db, CONFIG.keepDays), 24 * 60 * 60 * 1000).unref();

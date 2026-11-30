@@ -34,6 +34,7 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS questions (
       id INTEGER PRIMARY KEY,
       at TEXT NOT NULL,
@@ -77,7 +78,9 @@ const now = () => new Date().toISOString();
 
 /** お客さんが書いた電話番号・メールアドレスは、残す前に伏せる */
 export function maskPersonal(text: string): string {
-  return text
+  // 全角の英数字と＋－＠．だけを半角にしてから見る（お客さんの「？」などほかの字は変えない）
+  return text.replace(/[０-９Ａ-Ｚａ-ｚ＋－＠．＿]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4}/g, '［電話］')
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '［メール］')
     .replace(/(?<!\d)0\d{1,4}[-ー－ ]?\d{1,4}[-ー－ ]?\d{3,4}(?!\d)/g, '［電話］')
     .replace(/[０-９]{10,11}/g, '［電話］');
@@ -88,6 +91,8 @@ export function purgeOld(db: DatabaseSync, keepDays: number): void {
   const before = new Date(Date.now() - keepDays * 24 * 60 * 60 * 1000).toISOString();
   db.prepare('DELETE FROM questions WHERE at < ?').run(before);
   db.prepare("DELETE FROM reviews WHERE status <> 'open' AND created_at < ?").run(before);
+  // 開いたままの項目も、記録の2倍の日数が過ぎたら消す（中にチャットの答えの写しがある）
+  db.prepare('DELETE FROM reviews WHERE created_at < ?').run(new Date(Date.now() - keepDays * 2 * 24 * 60 * 60 * 1000).toISOString());
 }
 
 export function saveQuestion(db: DatabaseSync, r: {
@@ -95,7 +100,7 @@ export function saveQuestion(db: DatabaseSync, r: {
 }): number {
   const res = db.prepare(
     'INSERT INTO questions (at, question, answer, answered_by, unknown, first_ms, total_ms, test) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(now(), maskPersonal(r.question), r.answer, r.answeredBy, r.unknown ? 1 : 0, r.firstMs ?? null, r.totalMs ?? null, r.test ? 1 : 0);
+  ).run(now(), maskPersonal(r.question), maskPersonal(r.answer), r.answeredBy, r.unknown ? 1 : 0, r.firstMs ?? null, r.totalMs ?? null, r.test ? 1 : 0);
   return Number(res.lastInsertRowid);
 }
 
@@ -105,8 +110,16 @@ export function openUnknownQuestions(db: DatabaseSync): QuestionRow[] {
 }
 
 /** 夜の見直しがまだの質問（試しの流しは除く） */
-export function notReviewed(db: DatabaseSync): QuestionRow[] {
-  return db.prepare("SELECT * FROM questions WHERE reviewed = 0 AND test = 0 AND answered_by = 'ai' ORDER BY at").all() as unknown as QuestionRow[];
+export function notReviewed(db: DatabaseSync, limit = 300): QuestionRow[] {
+  // 新しい順に取る（大量に送られた古い分で、新しい本物の質問が後回しにならないように）
+  // 取ったあとは古い順に並べ直す（見直しの番号を来た順にそろえる）
+  return db.prepare("SELECT * FROM (SELECT * FROM questions WHERE reviewed = 0 AND test = 0 AND answered_by = 'ai' ORDER BY at DESC, id DESC LIMIT ?) ORDER BY at, id").all(limit) as unknown as QuestionRow[];
+}
+
+/** 見直しが追いつかずに積み残した古い質問は、見ずに済みにする（消さない。管理画面の「答えられなかった質問」には残る）。済みにした数を返す */
+export function skipStale(db: DatabaseSync, olderThanDays: number): number {
+  const before = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000).toISOString();
+  return Number(db.prepare("UPDATE questions SET reviewed = 1 WHERE reviewed = 0 AND at < ?").run(before).changes);
 }
 
 export function markReviewed(db: DatabaseSync, ids: number[]): void {
