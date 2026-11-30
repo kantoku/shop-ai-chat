@@ -75,12 +75,27 @@ export function openDb(path: string): DatabaseSync {
 
 const now = () => new Date().toISOString();
 
+/** お客さんが書いた電話番号・メールアドレスは、残す前に伏せる */
+export function maskPersonal(text: string): string {
+  return text
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '［メール］')
+    .replace(/(?<!\d)0\d{1,4}[-ー－ ]?\d{1,4}[-ー－ ]?\d{3,4}(?!\d)/g, '［電話］')
+    .replace(/[０-９]{10,11}/g, '［電話］');
+}
+
+/** keepDays より古い質問を消す（夜の見直しの項目は閉じたものだけ消す） */
+export function purgeOld(db: DatabaseSync, keepDays: number): void {
+  const before = new Date(Date.now() - keepDays * 24 * 60 * 60 * 1000).toISOString();
+  db.prepare('DELETE FROM questions WHERE at < ?').run(before);
+  db.prepare("DELETE FROM reviews WHERE status <> 'open' AND created_at < ?").run(before);
+}
+
 export function saveQuestion(db: DatabaseSync, r: {
   question: string; answer: string; answeredBy: AnsweredBy; unknown: boolean; firstMs?: number | null; totalMs?: number | null; test?: boolean;
 }): number {
   const res = db.prepare(
     'INSERT INTO questions (at, question, answer, answered_by, unknown, first_ms, total_ms, test) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(now(), r.question, r.answer, r.answeredBy, r.unknown ? 1 : 0, r.firstMs ?? null, r.totalMs ?? null, r.test ? 1 : 0);
+  ).run(now(), maskPersonal(r.question), r.answer, r.answeredBy, r.unknown ? 1 : 0, r.firstMs ?? null, r.totalMs ?? null, r.test ? 1 : 0);
   return Number(res.lastInsertRowid);
 }
 

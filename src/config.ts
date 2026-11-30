@@ -18,4 +18,17 @@ export const CONFIG = {
   maxQuestionChars: 300,
   /** 1人（IP）あたり1分に受ける質問の数 */
   perMinutePerIp: Number(process.env.PER_MINUTE_PER_IP ?? 20),
+  /** AI に同時に回す質問の数。超えたら「少し時間をおいて」と返す（測った値: 8人同時でも書き出し約1.2秒） */
+  maxConcurrent: Number(process.env.MAX_CONCURRENT ?? 8),
+  /** 全体で1分に受ける質問の数（測った上限は約200件。余裕を見て半分） */
+  perMinuteTotal: Number(process.env.PER_MINUTE_TOTAL ?? 100),
+  /** 負荷の試しの印（X-Load-Test）を受けるか。起動するときに ALLOW_LOAD_TEST=1 のときだけ。トンネル経由では受けない */
+  allowLoadTest: process.env.ALLOW_LOAD_TEST === '1',
+  /** 記録を残す日数（それより古い質問は消す） */
+  keepDays: Number(process.env.KEEP_DAYS ?? 90),
+  /** よくある質問の「質問」の長さの上限（お客さんの長い文がそのまま入らないように） */
+  maxFaqQuestionChars: 80,
+  /** 夜の見直しで1晩に見る質問の数と、打ち切る時間（分） */
+  reviewMaxQuestions: 300,
+  reviewMaxMinutes: 60,
 } as const;

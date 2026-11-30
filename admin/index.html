@@ -26,6 +26,8 @@ button.main{background:var(--accent);color:#fff}
 .empty{color:var(--sub)}
 .msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:8px;display:none}
 ul.faq{padding-left:1.2em}ul.faq li{margin:6px 0}
+ul.orig{margin:0 0 8px;padding-left:1.2em;font-weight:700;overflow-wrap:anywhere}
+details summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -49,6 +51,7 @@ ul.faq{padding-left:1.2em}ul.faq li{margin:6px 0}
 
 <script>
 const $ = (id) => document.getElementById(id);
+let maxQ = 80;
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e[k] = v; else e.setAttribute(k, v); }
@@ -64,8 +67,9 @@ async function post(path, body) {
 }
 
 // 1つの質問（またはまとまり）に答える部品
-function answerBox({ question, questionIds, reviewId }) {
-  const qInput = el('input', { value: question, 'aria-label': 'よくある質問として残す質問' });
+function answerBox({ questionIds, reviewId }) {
+  // 質問の欄は空で始める（お客さんの文をそのまま「よくある質問」に入れない。中に指示が書かれていることがある）
+  const qInput = el('input', { placeholder: '短い質問の形で（例: 駅から何分ですか）', maxlength: String(maxQ), 'aria-label': 'よくある質問として残す質問' });
   const aInput = el('textarea', { placeholder: 'お客さんへの答え（例: 駅から歩いて8分です。）', 'aria-label': '答え' });
   const word = el('input', { placeholder: 'チャットで答えない言葉（例: 予約の確定）', 'aria-label': '答えない言葉' });
   async function run(fn, done) { try { await fn(); toast(done); load(); } catch (e) { toast(e.message); } }
@@ -76,34 +80,38 @@ function answerBox({ question, questionIds, reviewId }) {
       el('button', { class: 'main', onclick: () => run(() => post('/api/admin/faq', { question: qInput.value, answer: aInput.value, questionIds, reviewId }), '資料に足しました') }, '資料に足す'),
       el('button', { onclick: () => run(() => post('/api/admin/dismiss', { questionIds, reviewId }), '見たことにしました') }, '見た（足さない）'),
     ),
-    el('div', { class: 'meta', style: 'margin-top:10px' }, 'チャットでは答えさせたくない質問なら'), word,
-    el('div', { class: 'row' },
-      el('button', { onclick: () => run(() => post('/api/admin/block', { word: word.value, questionIds, reviewId }), '答えない言葉に足しました') }, '答えない言葉に足す'),
-    ),
+    el('details', { style: 'margin-top:10px' },
+      el('summary', { class: 'meta' }, 'チャットでは答えさせたくない質問なら'), word,
+      el('div', { class: 'row' },
+        el('button', { onclick: () => run(() => post('/api/admin/block', { word: word.value, questionIds, reviewId }), '答えない言葉に足しました') }, '答えない言葉に足す'),
+      )),
   );
 }
 
 async function load() {
   const r = await fetch('/api/admin/todo');
   const d = await r.json();
+  maxQ = d.maxFaqQuestionChars;
   const rv = $('reviews'); rv.replaceChildren();
   if (!d.reviews.length) rv.append(el('p', { class: 'empty' }, 'まだありません（毎晩の見直しのあとに出ます）'));
   for (const x of d.reviews) {
     const ids = JSON.parse(x.question_ids);
     rv.append(el('div', { class: 'card' },
       el('span', { class: x.kind === 'unsupported' ? 'tag warn' : 'tag' }, x.kind === 'unsupported' ? '資料に無いことを答えたかも' : 'まとめた質問'),
-      el('div', { class: 'q' }, x.title),
+      el('div', { class: 'meta' }, x.questions.length > 1 ? `お客さんの質問（${x.questions.length}件をまとめた）` : 'お客さんの質問'),
+      el('ul', { class: 'orig' }, ...x.questions.map((q) => el('li', {}, q))),
       el('div', { class: 'ai' }, x.detail),
-      answerBox({ question: x.title, questionIds: ids, reviewId: x.id })));
+      answerBox({ questionIds: ids, reviewId: x.id })));
   }
   const un = $('unknown'); un.replaceChildren();
   if (!d.unknown.length) un.append(el('p', { class: 'empty' }, 'ありません'));
   for (const g of d.unknown) {
     un.append(el('div', { class: 'card' },
+      el('div', { class: 'meta' }, 'お客さんの質問'),
       el('div', { class: 'q' }, g.question),
       el('div', { class: 'meta' }, `${g.count}回 ・ 最後 ${new Date(g.lastAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`),
       el('div', { class: 'ai' }, 'チャットの答え: ' + g.answers[0]),
-      answerBox({ question: g.question, questionIds: g.ids })));
+      answerBox({ questionIds: g.ids })));
   }
   const fq = $('faq'); fq.replaceChildren();
   if (!d.faq.length) fq.append(el('li', { class: 'empty' }, 'まだありません'));

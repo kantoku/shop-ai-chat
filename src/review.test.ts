@@ -17,7 +17,8 @@ test('答えられなかった質問をまとめ、まとめ漏れも落とさ�
   assert.equal(r.groups, 2); // まとめた1つ＋まとめ漏れの「店長の名前」
   const rv = openReviews(db);
   assert.deepEqual(JSON.parse(rv[0].question_ids), [1, 2]);
-  assert.equal(rv[0].detail, '最寄り駅から歩いて何分ですか？');
+  assert.equal(rv[0].detail, 'AI の下書き: 最寄り駅から歩いて何分ですか？');
+  assert.equal(rv[0].title, '駅から何分？'); // 代表はお客さんの元の質問
   assert.equal(notReviewed(db).length, 0);
 });
 

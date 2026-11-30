@@ -8,7 +8,7 @@ import { FIXED_REPLY, UNKNOWN_REPLY } from './rules.ts';
 
 async function start(ask: AskAi, perMinute = 20) {
   const db = openDb(':memory:');
-  const server: Server = createServer(createChatHandler({ db, doc: () => '- 営業時間: 8:00〜18:00', ask, perMinute }));
+  const server: Server = createServer(createChatHandler({ db, doc: () => '- 営業時間: 8:00〜18:00', ask, limits: { perMinute } }));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   server.unref(); // テストが途中で落ちても、サーバーが残って終わらなくならないように
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/chat`;
@@ -81,7 +81,7 @@ test('1分の回数を超えたら AI に回さない', async () => {
 test('長すぎる本文は 400', async () => {
   const { server } = await start(echo('x'));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/chat`;
-  const r = await fetch(url, { method: 'POST', body: JSON.stringify({ message: 'あ'.repeat(5000) }) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'あ'.repeat(5000) }) });
   assert.equal(r.status, 400);
   server.close();
 });

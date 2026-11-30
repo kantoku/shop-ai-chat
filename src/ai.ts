@@ -2,12 +2,13 @@
 export interface ChatMessage { role: 'system' | 'user'; content: string }
 
 /** 返事を1かけらずつ onPiece に渡し、最後に全文と書き出しまでの ms を返す */
-export async function streamChat(url: string, messages: ChatMessage[], onPiece: (s: string) => void, maxTokens = 300): Promise<{ text: string; firstMs: number | null; totalMs: number }> {
+export async function streamChat(url: string, messages: ChatMessage[], onPiece: (s: string) => void, signal?: AbortSignal, maxTokens = 300): Promise<{ text: string; firstMs: number | null; totalMs: number }> {
   const t0 = Date.now();
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, temperature: 0.1, max_tokens: maxTokens, stream: true, chat_template_kwargs: { enable_thinking: false } }),
+    signal,
   });
   if (!res.ok || !res.body) throw new Error(`手元の AI が ${res.status} を返しました`);
   const dec = new TextDecoder();

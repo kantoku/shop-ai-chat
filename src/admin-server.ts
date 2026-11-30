@@ -7,7 +7,7 @@ import {
   addBlockedWord, addFaq, closeReview, deleteFaq, listBlockedWords, listFaq, markHandled, openReviews, openUnknownQuestions,
 } from './db.ts';
 import { normalizeQuestion } from './rules.ts';
-import { BadRequest, readJson, sendJson, serveFile } from './http-util.ts';
+import { ADMIN_HEADERS, BadRequest, readJson, sendJson, serveFile } from './http-util.ts';
 
 /** 答えられなかった質問を、同じ形の質問ごとにまとめる（夜の見直しの前でも並ぶように） */
 export function groupUnknown(db: DatabaseSync) {
@@ -46,13 +46,16 @@ export function createAdminHandler(deps: { db: DatabaseSync; port?: number }) {
 
   async function api(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (req.method === 'GET' && path === '/api/admin/todo') {
-      sendJson(res, 200, { reviews: openReviews(db), unknown: groupUnknown(db), faq: listFaq(db), blocked: listBlockedWords(db) });
+      // まとめた元の質問（お客さんの文）も一緒に返す。管理画面では読むためだけに表示する
+      const text = (id: number) => (db.prepare('SELECT question FROM questions WHERE id = ?').get(id) as { question: string } | undefined)?.question ?? '';
+      const reviews = openReviews(db).map((r) => ({ ...r, questions: (JSON.parse(r.question_ids) as number[]).map(text).filter(Boolean) }));
+      sendJson(res, 200, { reviews, unknown: groupUnknown(db), faq: listFaq(db), blocked: listBlockedWords(db), maxFaqQuestionChars: CONFIG.maxFaqQuestionChars });
       return;
     }
     if (req.method !== 'POST') throw new BadRequest('POST で送ってください');
     const b = await readJson(req);
     if (path === '/api/admin/faq') {
-      const id = addFaq(db, text(b.question, 300), text(b.answer, 500));
+      const id = addFaq(db, text(b.question, CONFIG.maxFaqQuestionChars), text(b.answer, 500));
       markHandled(db, ids(b.questionIds));
       if (b.reviewId) closeReview(db, Number(b.reviewId), 'answered');
       sendJson(res, 200, { ok: true, id });
@@ -81,8 +84,8 @@ export function createAdminHandler(deps: { db: DatabaseSync; port?: number }) {
       }
       const path = (req.url ?? '/').split('?')[0];
       if (path.startsWith('/api/admin/')) await api(req, res, path);
-      else if (req.method === 'GET') serveFile(res, join(ROOT, 'admin'), path);
-      else res.writeHead(405).end();
+      else if (req.method === 'GET') serveFile(res, join(ROOT, 'admin'), path, ADMIN_HEADERS);
+      else res.writeHead(405, ADMIN_HEADERS).end();
     } catch (e) {
       if (e instanceof BadRequest) sendJson(res, 400, { error: e.message });
       else sendJson(res, 500, { error: '管理画面でエラーが起きました' });
