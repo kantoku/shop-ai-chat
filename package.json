@@ -1,6 +1,7 @@
 {
   "name": "shop-ai-chat",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
