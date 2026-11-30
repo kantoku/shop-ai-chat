@@ -4,10 +4,12 @@
 const halfWidth = (t: string) => t.replace(/[０-９Ａ-Ｚａ-ｚ＋－＠．＿／：（）]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 const SEP = '[\\s\\-ー－−‐()（）.]*';
-// 0 か +81 で始まり、区切りの字をはさんで数字が続くもの（数字は合わせて10〜11けた）
-const PHONE = new RegExp(`(?:\\+81${SEP}|(?<![\\d]))\\(?0?\\d(?:${SEP}\\d){8,11}(?!\\d)`, 'g');
+// 0 か +81 で始まり、区切りの字をはさんで数字が続くもの（0 のあと9〜10けた）。
+// 0 から始まるときだけ拾う（前の数字を巻き込まない）。+81 のときは 0 が無くてよい
+const PHONE = new RegExp(`(?:\\+81${SEP}\\(?0?|(?<![\\d])\\(?0)(?:${SEP}\\d){9,10}(?!\\d)`, 'g');
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const URL = /https?:\/\/[^\s"'<>）)」]+|(?<![@\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s"'<>）)」]*)?/gi;
+// 終わりはよく使うものに限る（Mr.Smith のような文を URL と見ない）
+const URL = /https?:\/\/[^\s"'<>）)」]+|(?<![@\w.-])(?:[a-z0-9-]+\.)+(?:com|jp|net|org|shop|me|ee|io|ly|app|info|xyz|site|online|link|biz|co|tv|cc|top|store|page|dev)\b(?:\/[^\s"'<>）)」]*)?/gi;
 
 /** 電話番号を数字だけの形に（+81 は 0 に） */
 function phoneDigits(m: string): string | null {

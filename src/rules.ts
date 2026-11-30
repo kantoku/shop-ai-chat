@@ -23,11 +23,11 @@ export function fold(q: string): string {
 
 // アレルギーなど、間違えると体に関わる質問。AI に回さず決まった返事を返す（fold したあとの字で見る）
 // 名前だけで決まった返事にする食材
-const ALLERGEN = /あれるぎ|あれるげん|卵|たまご|玉子|乳製品|牛乳|乳成分|みるく|ばたー|ちーず|くりーむ|よーぐると|小麦|ぐるてん|蕎麦|そば粉|えび|海老|蟹|なっつ|くるみ|胡桃|落花生|ぴーなっつ|ぴーなつ|あーもんど|かしゅー|大豆|胡麻/;
+const ALLERGEN = /あれるぎ|あれるげん|卵|たまご|玉子|乳製品|牛乳|乳成分|みるく|ばたー|ちーず|くりーむ|よーぐると|小麦|ぐるてん|蕎麦|そば粉|えび|海老|蟹|がに|かにかま|なっつ|くるみ|胡桃|落花生|ぴーなっつ|ぴーなつ|あーもんど|かしゅー|大豆|胡麻/;
 // 英語は単語の境目で見るので、空白を消す前の文で見る（fold で空白を消すと egg in が egginになって境目が消える）
-const ALLERGEN_EN = /\b(eggs?|milk|dairy|lactose|wheat|gluten|buckwheat|soy|soya|sesame|shrimps?|prawns?|crabs?|almonds?|cashews?|allerg\w*)\b|nuts?\b/;
+const ALLERGEN_EN = /\b(eggs?|milk|dairy|lactose|wheat|gluten|buckwheat|soy|soya|sesame|shrimps?|prawns?|crabs?|almonds?|cashews?|allerg\w*)\b|(?:\b|pea|wal|hazel|cashew|pine|chest)nuts?\b/;
 // ほかの言葉にまぎれる短い食材（「ほかに」の「かに」・「駅のそば」の「そば」・「ごまかし」）は、入っているか・食べられるかを聞いているときだけ
-const SHORT = /(乳|そば|(?<![ほなし])かに|ごま)(の|は|って|が|を|も)?.{0,6}(入|含|使|抜|除|なし|無し|だいじょうぶ|大丈夫|平気|食べ|ok)/;
+const SHORT = /(乳|そば|(?<![ほなし確])かに|ごま)(の|は|って|が|を|も)?.{0,6}(入|含|使|抜|除|なし|無し|だいじょうぶ|大丈夫|平気|食べ|ok)/;
 // 食材の名前でも、メニューがあるかだけを聞いている文はそのまま AI に（文の終わりまで見る。後ろに別の質問を足されたら外さない）
 const MENU_ONLY = /^(たまごさんど|卵さんど)(は|って)?(あります|ある|いくら|何円)(か)?[?？]?$/;
 

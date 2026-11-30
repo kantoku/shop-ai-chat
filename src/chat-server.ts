@@ -16,15 +16,20 @@ const BUSY_REPLY = '少し時間をおいてから、もう一度お聞きくだ
 
 export interface ChatLimits { perMinute: number; perMinuteTotal: number; maxConcurrent: number; allowLoadTest: boolean }
 
-/** 資料に無い電話番号・URL を言った返事の項目。同じ質問は1つにまとめ、開いている項目は全部で50件まで（あふれさせない） */
+/** 資料に無い電話番号・URL を言った返事の項目。同じ質問は1つにまとめ（id は20件まで持ち、あとは数えない）、開いている項目は全部で50件まで（あふれさせない）。
+ *  50件を超えて作らなかった数は dropped に足し、管理画面に出す */
+export const foreignStats = { dropped: 0 };
 function flagForeign(db: DatabaseSync, question: string, id: number, n: number): void {
   const title = maskPersonal(question);
   const open = openReviews(db).filter((r) => r.kind === 'unsupported');
-  if (open.length >= 50) return;
   const same = open.find((r) => normalizeQuestion(r.title) === normalizeQuestion(title));
   if (same) {
-    const ids = [...(JSON.parse(same.question_ids) as number[]), id];
-    db.prepare('UPDATE reviews SET question_ids = ? WHERE id = ?').run(JSON.stringify(ids), same.id);
+    const ids = JSON.parse(same.question_ids) as number[];
+    if (ids.length < 20) db.prepare('UPDATE reviews SET question_ids = ? WHERE id = ?').run(JSON.stringify([...ids, id]), same.id);
+    return;
+  }
+  if (open.length >= 50) {
+    foreignStats.dropped++;
     return;
   }
   addReview(db, { kind: 'unsupported', title, detail: `チャットの答えに、資料に無い電話番号・URL が入っていました（記録では伏せています）: ${n}件`, questionIds: [id] });

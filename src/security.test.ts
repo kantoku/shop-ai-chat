@@ -225,3 +225,14 @@ test('3回目: 同じ文を送り込まれても、夜の見直しは1つにま�
   assert.equal(r.duplicates, 19);
   assert.match(seen.join(''), /本物の質問/);
 });
+
+// 4回目の確認（2026-11-30）
+test('4回目: 〇〇ガニ・カニカマも決まった返事。「確かに」「donuts」は止めない', () => {
+  for (const q of ['ズワイガニは入ってますか', '毛ガニ使ってる？', 'カニカマは入っていますか']) assert.equal(needsFixedReply(q, []), true, q);
+  for (const q of ['確かに使えますか', 'donuts ありますか']) assert.equal(needsFixedReply(q, []), false, q);
+});
+
+test('4回目: 前の数字を巻き込まずに電話番号を伏せる。Mr.Smith は URL と見ない', () => {
+  assert.equal(maskPersonal('部屋 5 090-1234-5678'), '部屋 5 ［電話］');
+  assert.deepEqual(foreignContacts('Mr.Smith です', '資料'), []);
+});

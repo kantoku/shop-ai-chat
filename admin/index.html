@@ -93,6 +93,7 @@ async function load() {
   const d = await r.json();
   maxQ = d.maxFaqQuestionChars;
   const rv = $('reviews'); rv.replaceChildren();
+  if (d.droppedFlags) rv.append(el('p', { class: 'tag warn' }, `「資料に無い番号を言ったかも」が多すぎて、${d.droppedFlags}件は並べていません（いたずらの可能性）`));
   if (!d.reviews.length) rv.append(el('p', { class: 'empty' }, 'まだありません（毎晩の見直しのあとに出ます）'));
   for (const x of d.reviews) {
     const ids = JSON.parse(x.question_ids);
