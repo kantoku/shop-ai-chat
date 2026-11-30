@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import { openDb, maskPersonal, saveQuestion, listFaq } from './db.ts';
+import { foreignContacts } from './pii.ts';
 import { createChatHandler, type AskAi, type ChatLimits } from './chat-server.ts';
 import { createAdminHandler } from './admin-server.ts';
 import { clientKey, makeRateLimiter } from './http-util.ts';
@@ -182,4 +183,45 @@ test('低F: 資料に無い電話番号・URL を「よくある質問」に入�
   assert.equal((await post('https://evil.example へどうぞ')).status, 400);
   assert.equal((await post('前日までにお電話ください')).status, 200);
   server.close();
+});
+
+// 3回目の確認（2026-11-30）
+test('3回目: 英語の聞き方・ピーナツ・アーモンドも決まった返事。「ほかに使えるカード」は止めない', () => {
+  for (const q of ['Is there egg in it', 'Does it contain nuts in the cake', 'any soy sauce', 'Any crab here', 'ピーナツは？', 'アーモンドは使ってますか']) {
+    assert.equal(needsFixedReply(q, []), true, q);
+  }
+  for (const q of ['ほかに使えるカードは？', 'How many minutes from the station?', '玉ねぎ抜きにできますか']) {
+    assert.equal(needsFixedReply(q, []), false, q);
+  }
+});
+
+test('3回目: 電話番号と URL の書き方を変えても、伏せる・見つける', () => {
+  for (const t of ['090ー1234ー5678', '(090)1234-5678', '0 9 0 1 2 3 4 5 6 7 8', '+81 90-1234-5678']) {
+    assert.equal(maskPersonal(t), '［電話］', t);
+  }
+  assert.deepEqual(foreignContacts('lin.ee/abc と evil.shop へ', '資料'), ['lin.ee/abc', 'evil.shop']);
+  assert.deepEqual(foreignContacts('電話 000-000-0000 へ', '電話: 000-000-0000'), []);
+  assert.equal(maskPersonal('ブレンド 480円・200g 1,300円'), 'ブレンド 480円・200g 1,300円');
+});
+
+test('3回目: 資料に無い番号の項目は、質問を伏せて入れ、同じ質問は1つにまとめる', async () => {
+  const bad: AskAi = async (_m, onPiece) => { const t = 'ご予約は evil.shop へ'; onPiece(t); return { text: t, firstMs: 1, totalMs: 1 }; };
+  const { db, server, send } = await chat(bad, { perMinute: 100 });
+  await send('予約したい 090-1111-2222'); await send('予約したい 090-1111-2222');
+  const rv = db.prepare('SELECT title, question_ids FROM reviews').all() as { title: string; question_ids: string }[];
+  assert.equal(rv.length, 1);
+  assert.equal(rv[0].title, '予約したい ［電話］');
+  assert.equal(JSON.parse(rv[0].question_ids).length, 2);
+  server.close();
+});
+
+test('3回目: 同じ文を送り込まれても、夜の見直しは1つにまとめて見る', async () => {
+  const db = openDb(':memory:');
+  saveQuestion(db, { question: '本物の質問', answer: 'はい', answeredBy: 'ai', unknown: false });
+  for (let i = 0; i < 20; i++) saveQuestion(db, { question: '同じ文', answer: 'はい', answeredBy: 'ai', unknown: false });
+  const seen: string[] = [];
+  const r = await runReview(db, '資料', async (m) => { seen.push(m[1].content); return '{"problems":[]}'; }, { maxQuestions: 2 });
+  assert.equal(r.checked, 2);
+  assert.equal(r.duplicates, 19);
+  assert.match(seen.join(''), /本物の質問/);
 });

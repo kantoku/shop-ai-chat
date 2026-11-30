@@ -2,8 +2,9 @@
 // ①答えられなかった質問を、意味の近いもの同士でまとめる ②資料に無いことを言った返事に印を付ける
 // お客さんへの返事を AI が勝手に足すことはしない。資料に入るのは管理画面で人が答えたものだけ
 import type { DatabaseSync } from 'node:sqlite';
-import { addReview, listFaq, markReviewed, notReviewed, openReviews, skipStale, type QuestionRow } from './db.ts';
+import { addReview, listFaq, markReviewed, notReviewed, openReviews, sameTextPending, skipStale, type QuestionRow } from './db.ts';
 import type { ChatMessage } from './ai.ts';
+import { normalizeQuestion } from './rules.ts';
 
 export type AskJson = (messages: ChatMessage[], signal?: AbortSignal) => Promise<string>;
 
@@ -61,14 +62,26 @@ export async function findUnsupported(ask: AskJson, doc: string, rows: QuestionR
 /** 見直しを1回流す。結果は reviews に入り、管理画面の「夜の見直しで見つかったこと」に並ぶ */
 export async function runReview(
   db: DatabaseSync, doc: string, ask: AskJson, opts: { maxQuestions?: number; maxMinutes?: number } = {},
-): Promise<{ checked: number; groups: number; unsupported: number; stopped: boolean; skipped: number }> {
+): Promise<{ checked: number; groups: number; unsupported: number; stopped: boolean; skipped: number; reason: string; duplicates: number }> {
   // 1晩に見る数と時間に上限を付ける（大量に送られても、朝までチャットが止まったままにならないように）
   const skipped = skipStale(db, 7);
-  const rows = notReviewed(db, opts.maxQuestions ?? 300);
+  // 同じ文の質問は1件にまとめて取る（空白や？の違いも1つに）
+  const firstOf = new Map<string, QuestionRow>();
+  const dupIds = new Map<number, number[]>();
+  for (const q of notReviewed(db, opts.maxQuestions ?? 300)) {
+    const key = normalizeQuestion(q.question);
+    const head = firstOf.get(key);
+    if (head) dupIds.set(head.id, [...(dupIds.get(head.id) ?? []), q.id]);
+    else firstOf.set(key, q);
+  }
+  const rows = [...firstOf.values()];
+  for (const q of rows) dupIds.set(q.id, [...(dupIds.get(q.id) ?? []), ...sameTextPending(db, q)]);
+  const withDups = (ids: number[]) => ids.flatMap((id) => [id, ...(dupIds.get(id) ?? [])]);
   const deadline = Date.now() + (opts.maxMinutes ?? 60) * 60_000;
   // 夜の AI が固まっても、時間切れで必ず止める
   const askT: AskJson = (m) => ask(m, AbortSignal.timeout(Math.max(1, deadline - Date.now())));
   let stopped = false;
+  let reason = '';
   const faq = listFaq(db);
   const faqDoc = doc + (faq.length ? '\n\n## よくある質問（お店の人が答えたもの）\n' + JSON.stringify(faq.map((f) => ({ 質問: f.question, 答え: f.answer }))) : '');
   // もう「見つかったこと」に並んでいる質問は、まとめ直さない（時間切れで次の晩にまわったときに重ならないように）
@@ -79,9 +92,9 @@ export async function runReview(
   for (let i = 0; i < unknown.length; i += BATCH * 2) {
     if (Date.now() > deadline) { stopped = true; break; }
     let found: Awaited<ReturnType<typeof groupUnknownQuestions>>;
-    try { found = await groupUnknownQuestions(askT, unknown.slice(i, i + BATCH * 2)); } catch { stopped = true; break; }
+    try { found = await groupUnknownQuestions(askT, unknown.slice(i, i + BATCH * 2)); } catch (e) { stopped = true; reason = (e as Error).name; break; }
     for (const g of found) {
-      addReview(db, { kind: 'unknown', title: g.title, detail: g.ask ? `AI の下書き: ${g.ask}` : 'お客さんへの答えを書いてください', questionIds: g.ids });
+      addReview(db, { kind: 'unknown', title: g.title, detail: g.ask ? `AI の下書き: ${g.ask}` : 'お客さんへの答えを書いてください', questionIds: withDups(g.ids) });
       groups++;
     }
   }
@@ -92,7 +105,7 @@ export async function runReview(
     if (Date.now() > deadline) { stopped = true; break; }
     const batch = rows.slice(i, i + BATCH);
     let probs: { id: number; reason: string }[];
-    try { probs = await findUnsupported(askT, faqDoc, batch); } catch { stopped = true; break; }
+    try { probs = await findUnsupported(askT, faqDoc, batch); } catch (e) { stopped = true; reason = (e as Error).name; break; }
     for (const p of probs) {
       const q = batch.find((r) => r.id === p.id);
       if (!q) continue;
@@ -102,6 +115,6 @@ export async function runReview(
     finished.push(...batch.map((q) => q.id));
   }
   // 時間切れで確かめられなかった質問は、次の晩にまわす
-  markReviewed(db, finished);
-  return { checked: finished.length, groups, unsupported, stopped, skipped };
+  markReviewed(db, withDups(finished));
+  return { checked: finished.length, groups, unsupported, stopped, skipped, reason, duplicates: withDups(finished).length - finished.length };
 }

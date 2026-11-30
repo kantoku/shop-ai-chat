@@ -7,7 +7,8 @@ import { CONFIG, ROOT } from './config.ts';
 import {
   addBlockedWord, addFaq, closeReview, deleteFaq, listBlockedWords, listFaq, markHandled, openReviews, openUnknownQuestions,
 } from './db.ts';
-import { foreignContacts, normalizeQuestion } from './rules.ts';
+import { normalizeQuestion } from './rules.ts';
+import { foreignContacts } from './pii.ts';
 import { ADMIN_HEADERS, BadRequest, readJson, sendJson, serveFile } from './http-util.ts';
 
 /** 答えられなかった質問を、同じ形の質問ごとにまとめる（夜の見直しの前でも並ぶように） */

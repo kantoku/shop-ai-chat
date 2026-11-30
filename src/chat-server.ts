@@ -3,8 +3,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { CONFIG, ROOT } from './config.ts';
-import { addReview, listBlockedWords, listFaq, saveQuestion } from './db.ts';
-import { FIXED_REPLY, buildSystemPrompt, foreignContacts, isUnknownAnswer, needsFixedReply } from './rules.ts';
+import { addReview, listBlockedWords, listFaq, openReviews, saveQuestion } from './db.ts';
+import { FIXED_REPLY, buildSystemPrompt, isUnknownAnswer, needsFixedReply, normalizeQuestion } from './rules.ts';
+import { foreignContacts, maskPersonal } from './pii.ts';
 import type { ChatMessage } from './ai.ts';
 import { BadRequest, PUBLIC_HEADERS, clientKey, makeRateLimiter, readJson, serveFile, viaTunnel } from './http-util.ts';
 
@@ -14,6 +15,20 @@ const DOWN_REPLY = 'ただいまチャットが使えません。お手数です
 const BUSY_REPLY = '少し時間をおいてから、もう一度お聞きください。';
 
 export interface ChatLimits { perMinute: number; perMinuteTotal: number; maxConcurrent: number; allowLoadTest: boolean }
+
+/** 資料に無い電話番号・URL を言った返事の項目。同じ質問は1つにまとめ、開いている項目は全部で50件まで（あふれさせない） */
+function flagForeign(db: DatabaseSync, question: string, id: number, n: number): void {
+  const title = maskPersonal(question);
+  const open = openReviews(db).filter((r) => r.kind === 'unsupported');
+  if (open.length >= 50) return;
+  const same = open.find((r) => normalizeQuestion(r.title) === normalizeQuestion(title));
+  if (same) {
+    const ids = [...(JSON.parse(same.question_ids) as number[]), id];
+    db.prepare('UPDATE reviews SET question_ids = ? WHERE id = ?').run(JSON.stringify(ids), same.id);
+    return;
+  }
+  addReview(db, { kind: 'unsupported', title, detail: `チャットの答えに、資料に無い電話番号・URL が入っていました（記録では伏せています）: ${n}件`, questionIds: [id] });
+}
 
 export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; ask: AskAi; limits?: Partial<ChatLimits> }) {
   const limits: ChatLimits = {
@@ -62,9 +77,7 @@ export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; a
       const id = saveQuestion(deps.db, { question, answer: r.text, answeredBy: 'ai', unknown: isUnknownAnswer(r.text), firstMs: r.firstMs, totalMs: r.totalMs, test });
       // 資料に無い電話番号・URL を AI が言ったら、夜を待たずに「資料に無いことを答えたかも」に並べる（流しながら送るので差し替えはできない）
       const foreign = foreignContacts(r.text, doc + JSON.stringify(faq));
-      if (foreign.length && !test) {
-        addReview(deps.db, { kind: 'unsupported', title: question, detail: `チャットの答えに、資料に無い電話番号・URL が入っていました（伏せて記録）: ${foreign.length}件`, questionIds: [id] });
-      }
+      if (foreign.length && !test) flagForeign(deps.db, question, id, foreign.length);
     } catch (e) {
       if (abort.signal.aborted) return;
       res.end(DOWN_REPLY);

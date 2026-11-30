@@ -2,6 +2,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { maskPersonal } from './pii.ts';
+
+export { maskPersonal };
 
 export type AnsweredBy = 'ai' | 'fixed' | 'error';
 
@@ -76,16 +79,6 @@ export function openDb(path: string): DatabaseSync {
 
 const now = () => new Date().toISOString();
 
-/** お客さんが書いた電話番号・メールアドレスは、残す前に伏せる */
-export function maskPersonal(text: string): string {
-  // 全角の英数字と＋－＠．だけを半角にしてから見る（お客さんの「？」などほかの字は変えない）
-  return text.replace(/[０-９Ａ-Ｚａ-ｚ＋－＠．＿]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-    .replace(/\+81[-\s]?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4}/g, '［電話］')
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '［メール］')
-    .replace(/(?<!\d)0\d{1,4}[-ー－ ]?\d{1,4}[-ー－ ]?\d{3,4}(?!\d)/g, '［電話］')
-    .replace(/[０-９]{10,11}/g, '［電話］');
-}
-
 /** keepDays より古い質問を消す（夜の見直しの項目は閉じたものだけ消す） */
 export function purgeOld(db: DatabaseSync, keepDays: number): void {
   const before = new Date(Date.now() - keepDays * 24 * 60 * 60 * 1000).toISOString();
@@ -110,10 +103,19 @@ export function openUnknownQuestions(db: DatabaseSync): QuestionRow[] {
 }
 
 /** 夜の見直しがまだの質問（試しの流しは除く） */
+const PENDING = "reviewed = 0 AND test = 0 AND answered_by = 'ai'";
+
+/** 夜の見直しがまだの質問。同じ文は1件（いちばん新しいもの）にまとめ、新しい順に limit 件取って、来た順に並べ直す
+ *  （同じ文を大量に送り込まれても、本物の質問が押し出されないように） */
 export function notReviewed(db: DatabaseSync, limit = 300): QuestionRow[] {
-  // 新しい順に取る（大量に送られた古い分で、新しい本物の質問が後回しにならないように）
-  // 取ったあとは古い順に並べ直す（見直しの番号を来た順にそろえる）
-  return db.prepare("SELECT * FROM (SELECT * FROM questions WHERE reviewed = 0 AND test = 0 AND answered_by = 'ai' ORDER BY at DESC, id DESC LIMIT ?) ORDER BY at, id").all(limit) as unknown as QuestionRow[];
+  return db.prepare(
+    `SELECT * FROM (SELECT * FROM questions WHERE id IN (SELECT MAX(id) FROM questions WHERE ${PENDING} GROUP BY question) ORDER BY id DESC LIMIT ?) ORDER BY id`,
+  ).all(limit) as unknown as QuestionRow[];
+}
+
+/** 同じ文で、まだ見直していないほかの質問の id */
+export function sameTextPending(db: DatabaseSync, q: QuestionRow): number[] {
+  return (db.prepare(`SELECT id FROM questions WHERE ${PENDING} AND question = ? AND id <> ?`).all(q.question, q.id) as { id: number }[]).map((r) => r.id);
 }
 
 /** 見直しが追いつかずに積み残した古い質問は、見ずに済みにする（消さない。管理画面の「答えられなかった質問」には残る）。済みにした数を返す */

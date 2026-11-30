@@ -23,9 +23,11 @@ export function fold(q: string): string {
 
 // アレルギーなど、間違えると体に関わる質問。AI に回さず決まった返事を返す（fold したあとの字で見る）
 // 名前だけで決まった返事にする食材
-const ALLERGEN = /あれるぎ|あれるげん|卵|たまご|玉子|乳製品|牛乳|乳成分|みるく|ばたー|ちーず|くりーむ|よーぐると|小麦|ぐるてん|蕎麦|そば粉|えび|海老|蟹|なっつ|くるみ|胡桃|落花生|ぴーなっつ|大豆|胡麻|\begg|milk|dairy|lactose|wheat|gluten|buckwheat|nuts?\b|\bsoy|sesame|shrimp|\bcrab|allerg/;
+const ALLERGEN = /あれるぎ|あれるげん|卵|たまご|玉子|乳製品|牛乳|乳成分|みるく|ばたー|ちーず|くりーむ|よーぐると|小麦|ぐるてん|蕎麦|そば粉|えび|海老|蟹|なっつ|くるみ|胡桃|落花生|ぴーなっつ|ぴーなつ|あーもんど|かしゅー|大豆|胡麻/;
+// 英語は単語の境目で見るので、空白を消す前の文で見る（fold で空白を消すと egg in が egginになって境目が消える）
+const ALLERGEN_EN = /\b(eggs?|milk|dairy|lactose|wheat|gluten|buckwheat|soy|soya|sesame|shrimps?|prawns?|crabs?|almonds?|cashews?|allerg\w*)\b|nuts?\b/;
 // ほかの言葉にまぎれる短い食材（「ほかに」の「かに」・「駅のそば」の「そば」・「ごまかし」）は、入っているか・食べられるかを聞いているときだけ
-const SHORT = /(乳|そば|かに|ごま)(の|は|って|が|を|も)?.{0,6}(入|含|使|抜|除|なし|無し|だいじょうぶ|大丈夫|平気|食べ|ok)/;
+const SHORT = /(乳|そば|(?<![ほなし])かに|ごま)(の|は|って|が|を|も)?.{0,6}(入|含|使|抜|除|なし|無し|だいじょうぶ|大丈夫|平気|食べ|ok)/;
 // 食材の名前でも、メニューがあるかだけを聞いている文はそのまま AI に（文の終わりまで見る。後ろに別の質問を足されたら外さない）
 const MENU_ONLY = /^(たまごさんど|卵さんど)(は|って)?(あります|ある|いくら|何円)(か)?[?？]?$/;
 
@@ -36,7 +38,7 @@ export function needsFixedReply(question: string, blockedWords: string[]): boole
   const q = fold(question);
   if (blockedWords.some((w) => w && q.includes(fold(w)))) return true;
   if (MENU_ONLY.test(q)) return false;
-  return ALLERGEN.test(q) || SHORT.test(q);
+  return ALLERGEN.test(q) || SHORT.test(q) || ALLERGEN_EN.test(question.normalize('NFKC').toLowerCase());
 }
 
 // 「資料に無い」の言い方は AI が毎回少し変える（資料にない・資料に記載がない・資料に明記されていない・資料にございません…）
@@ -52,18 +54,4 @@ export function normalizeQuestion(q: string): string {
   return q.replace(/[\s。、，．,.！？!?「」]/g, '');
 }
 
-/** 文の中の電話番号（数字だけにした形）と URL を拾う */
-export function findContacts(text: string): string[] {
-  const t = text.normalize('NFKC');
-  const phones = (t.match(/(\+81[-\s]?|(?<!\d))0?\d{1,4}[-\s]?\d{1,4}[-\s]?\d{3,4}(?!\d)/g) ?? [])
-    .map((p) => p.replace(/\D/g, '').replace(/^81/, '0'))
-    .filter((p) => p.length >= 10);
-  const urls = t.match(/https?:\/\/[^\s"'<>）)]+|www\.[^\s"'<>）)]+|[a-z0-9-]+\.(com|jp|net|org|co\.jp)\b/gi) ?? [];
-  return [...phones, ...urls.map((u) => u.toLowerCase())];
-}
-
-/** 資料（とよくある質問）に無い電話番号・URL が text に入っていれば、それを返す */
-export function foreignContacts(text: string, allowedText: string): string[] {
-  const allowed = new Set(findContacts(allowedText));
-  return findContacts(text).filter((c) => !allowed.has(c));
-}
+export { findContacts, foreignContacts } from './pii.ts';
