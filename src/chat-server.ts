@@ -6,6 +6,7 @@ import { CONFIG, ROOT } from './config.ts';
 import { addReview, listBlockedWords, listFaq, openReviews, saveQuestion } from './db.ts';
 import { FIXED_REPLY, buildSystemPrompt, isUnknownAnswer, needsFixedReply, normalizeQuestion } from './rules.ts';
 import { foreignContacts, maskPersonal } from './pii.ts';
+import { buildQaPage } from './qa-page.ts';
 import type { ChatMessage } from './ai.ts';
 import { BadRequest, PUBLIC_HEADERS, clientKey, makeRateLimiter, readJson, serveFile, viaTunnel } from './http-util.ts';
 
@@ -95,7 +96,11 @@ export function createChatHandler(deps: { db: DatabaseSync; doc: () => string; a
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       if (req.method === 'POST' && req.url === '/api/chat') await chat(req, res);
-      else if (req.method === 'GET') serveFile(res, join(ROOT, 'public'), req.url ?? '/', PUBLIC_HEADERS);
+      // ご案内と Q&A のページ（お店の資料と、人が答えたよくある質問から、開くたびに作る）
+      else if (req.method === 'GET' && (req.url ?? '').split('?')[0] === '/qa.html') {
+        res.writeHead(200, { ...PUBLIC_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.end(buildQaPage(deps.doc(), listFaq(deps.db)));
+      } else if (req.method === 'GET') serveFile(res, join(ROOT, 'public'), req.url ?? '/', PUBLIC_HEADERS);
       else res.writeHead(405, PUBLIC_HEADERS).end();
     } catch (e) {
       if (!res.headersSent) res.writeHead(e instanceof BadRequest ? 400 : 500, { ...PUBLIC_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });

@@ -10,6 +10,7 @@ import {
 import { normalizeQuestion } from './rules.ts';
 import { foreignContacts } from './pii.ts';
 import { foreignStats } from './chat-server.ts';
+import { buildQaPage } from './qa-page.ts';
 import { ADMIN_HEADERS, BadRequest, readJson, sendJson, serveFile } from './http-util.ts';
 
 /** 答えられなかった質問を、同じ形の質問ごとにまとめる（夜の見直しの前でも並ぶように） */
@@ -52,7 +53,14 @@ export function createAdminHandler(deps: { db: DatabaseSync; port?: number }) {
       // まとめた元の質問（お客さんの文）も一緒に返す。管理画面では読むためだけに表示する
       const text = (id: number) => (db.prepare('SELECT question FROM questions WHERE id = ?').get(id) as { question: string } | undefined)?.question ?? '';
       const reviews = openReviews(db).map((r) => ({ ...r, questions: (JSON.parse(r.question_ids) as number[]).map(text).filter(Boolean) }));
-      sendJson(res, 200, { reviews, unknown: groupUnknown(db), faq: listFaq(db), blocked: listBlockedWords(db), maxFaqQuestionChars: CONFIG.maxFaqQuestionChars, droppedFlags: foreignStats.dropped });
+      sendJson(res, 200, { reviews, unknown: groupUnknown(db), faq: listFaq(db), blocked: listBlockedWords(db), maxFaqQuestionChars: CONFIG.maxFaqQuestionChars, droppedFlags: foreignStats.dropped, chatPort: CONFIG.chatPort });
+      return;
+    }
+    if (req.method === 'POST' && path === '/api/admin/qa-page') {
+      // POST にして Origin と X-Admin を見る（よそのサイトから勝手に書き出させない）
+      // お店のホームページが別の場所にあるとき用に、ご案内と Q&A のページを1枚の HTML で書き出す
+      res.writeHead(200, { ...ADMIN_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="qa.html"', 'Cache-Control': 'no-store' });
+      res.end(buildQaPage(readFileSync(CONFIG.docPath, 'utf8'), listFaq(db)));
       return;
     }
     if (req.method !== 'POST') throw new BadRequest('POST で送ってください');

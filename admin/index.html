@@ -41,6 +41,10 @@ details summary{cursor:pointer}
   <h2>答えられなかった質問</h2>
   <div id="unknown"></div>
 
+  <h2>ご案内と Q&amp;A のページ</h2>
+  <p class="lead">お店の資料と、下の「足したよくある質問」から、ホームページ用のページを自動で作ります。答えを足すと、すぐページにも出ます。</p>
+  <div class="row"><a id="qaLink" target="_blank" rel="noopener"><button type="button">ページを見る</button></a><button type="button" id="qaExport">HTML を書き出す（別のホームページに貼る用）</button></div>
+
   <h2>足したよくある質問</h2>
   <ul class="faq" id="faq"></ul>
 
@@ -92,6 +96,16 @@ async function load() {
   const r = await fetch('/api/admin/todo');
   const d = await r.json();
   maxQ = d.maxFaqQuestionChars;
+  $('qaExport').onclick = async () => {
+    try {
+      const r = await fetch('/api/admin/qa-page', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin': '1' }, body: '{}' });
+      if (!r.ok) throw new Error('書き出せませんでした');
+      const a = el('a', { href: URL.createObjectURL(await r.blob()), download: 'qa.html' });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) { toast(e.message); }
+  };
+  $('qaLink').href = `http://127.0.0.1:${d.chatPort}/qa.html`;
   const rv = $('reviews'); rv.replaceChildren();
   if (d.droppedFlags) rv.append(el('p', { class: 'tag warn' }, `「資料に無い番号を言ったかも」が多すぎて、${d.droppedFlags}件は並べていません（いたずらの可能性）`));
   if (!d.reviews.length) rv.append(el('p', { class: 'empty' }, 'まだありません（毎晩の見直しのあとに出ます）'));

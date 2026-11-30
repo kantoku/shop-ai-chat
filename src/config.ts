@@ -28,6 +28,8 @@ export const CONFIG = {
   keepDays: Number(process.env.KEEP_DAYS ?? 90),
   /** よくある質問の「質問」の長さの上限（お客さんの長い文がそのまま入らないように） */
   maxFaqQuestionChars: 80,
+  /** ご案内のページに出す資料の見出し（`## ` の名前の頭）。ここに無い節・小見出し（###）の下・コードの囲みの中は出さない */
+  publicSections: ['基本', 'メニュー', '予約', '支払い', 'その他'],
   /** 夜の見直しで1晩に見る質問の数と、打ち切る時間（分） */
   reviewMaxQuestions: 300,
   reviewMaxMinutes: 60,
