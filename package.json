@@ -1,0 +1,19 @@
+{
+  "name": "shop-ai-chat",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "review": "node src/cli-review.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test src/*.test.ts",
+    "check:done": "bash scripts/check-done.sh"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2"
+  }
+}
