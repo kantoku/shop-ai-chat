@@ -30,16 +30,3 @@ export async function streamChat(url: string, messages: ChatMessage[], onPiece: 
   }
   return { text, firstMs, totalMs: Date.now() - t0 };
 }
-
-/** まとめて1回で返事をもらう（夜の見直し用。考える分の長さを多めに取る） */
-export async function askOnce(url: string, messages: ChatMessage[], signal?: AbortSignal, maxTokens = 3000): Promise<string> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, temperature: 0.1, max_tokens: maxTokens, response_format: { type: 'json_object' } }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`夜の AI が ${res.status} を返しました`);
-  const d = await res.json() as { choices?: { message?: { content?: string } }[] };
-  return d.choices?.[0]?.message?.content ?? '';
-}
